@@ -25660,7 +25660,7 @@
         "merged": "병합됨",
         "draft": "초안",
         "failing": "실패",
-        "running": "실행 중",
+        "running": "대기 중",
         "cancelled": "취소됨",
         "passing": "통과",
         "more": "+{{count}}개 더"
