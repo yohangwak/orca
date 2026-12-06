@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { OrcaRuntimeService } from '../../orca-runtime'
 import { RpcDispatcher } from '../../rpc/dispatcher'
 import { TERMINAL_SUBSCRIBE_METHODS } from '../../rpc/methods/terminal/terminal-subscribe-method'
+import { TERMINAL_VIEWPORT_METHODS_BEFORE_STREAMS } from '../../rpc/methods/terminal/terminal-viewport-methods'
 
 function createRuntimeWithPty(options?: { headless?: boolean }) {
   const runtime = new OrcaRuntimeService()
@@ -27,10 +28,32 @@ function createRuntimeWithPty(options?: { headless?: boolean }) {
   const internals = runtime as unknown as {
     issuePtyHandle: (pty: unknown) => string
     ptysById: Map<string, unknown>
+    mobileSubscribers: Map<
+      string,
+      Map<string, { subscribedAt: number; wasResizedToPhone: boolean }>
+    >
   }
   const handle = internals.issuePtyHandle(internals.ptysById.get('pty-1'))
-  return { runtime, sizes, handle }
+  return { runtime, sizes, handle, internals }
 }
+
+function createDispatcher(runtime: OrcaRuntimeService) {
+  return new RpcDispatcher({
+    runtime,
+    methods: [...TERMINAL_VIEWPORT_METHODS_BEFORE_STREAMS, ...TERMINAL_SUBSCRIBE_METHODS]
+  })
+}
+
+const mobileCallerContext = (signal: AbortSignal) => ({
+  callerScope: { kind: 'mobile' as const, delegated: false },
+  pairedDeviceId: 'dev-mobile-1',
+  clientId: 'dev-mobile-1',
+  clientKind: 'mobile' as const,
+  caller: { kind: 'paired-device' as const, deviceId: 'dev-mobile-1' },
+  signal,
+  sendBinary: () => {},
+  registerBinaryStreamHandler: () => () => {}
+})
 
 describe('desktop reclaim vs explicit mobile open', () => {
   it('keeps passive resubscribes on desktop width after Restore but re-fits on explicit open and preserves baseline', async () => {
@@ -73,17 +96,83 @@ describe('desktop reclaim vs explicit mobile open', () => {
     }
   })
 
-  it('preserves an explicit mobile Switch-to-desktop choice across desktop reclaim and later explicit opens', async () => {
-    const { runtime, sizes } = createRuntimeWithPty()
+  it('re-fits an already-subscribed split pane on explicit terminal.updateViewport claim and preserves restore baseline', async () => {
+    const { runtime, sizes, handle } = createRuntimeWithPty()
+    const dispatcher = createDispatcher(runtime)
     try {
+      await runtime.handleMobileSubscribe('pty-1', 'dev-mobile-1', { cols: 50, rows: 30 })
+      await runtime.reclaimTerminalForDesktop('pty-1')
+      expect(sizes.get('pty-1')).toEqual({ cols: 120, rows: 40 })
+      expect(runtime.getMobileDisplayMode('pty-1')).toBe('desktop')
+
+      // Passive viewport update while subscribed stays at desktop width.
+      const passiveReply = await dispatcher.dispatch(
+        {
+          id: 'vp-passive',
+          authToken: '',
+          method: 'terminal.updateViewport',
+          params: {
+            terminal: handle,
+            client: { id: 'dev-mobile-1', type: 'mobile' },
+            viewport: { cols: 50, rows: 30 }
+          }
+        },
+        mobileCallerContext(new AbortController().signal)
+      )
+      expect(passiveReply.ok).toBe(true)
+      expect(sizes.get('pty-1')).toEqual({ cols: 120, rows: 40 })
+      expect(runtime.getMobileDisplayMode('pty-1')).toBe('desktop')
+
+      // Explicit tap/focus sends claim: true on terminal.updateViewport and re-fits without resubscribing.
+      const claimReply = await dispatcher.dispatch(
+        {
+          id: 'vp-claim',
+          authToken: '',
+          method: 'terminal.updateViewport',
+          params: {
+            terminal: handle,
+            client: { id: 'dev-mobile-1', type: 'mobile' },
+            viewport: { cols: 50, rows: 30 },
+            claim: true
+          }
+        },
+        mobileCallerContext(new AbortController().signal)
+      )
+      expect(claimReply.ok).toBe(true)
+      expect(sizes.get('pty-1')).toEqual({ cols: 50, rows: 30 })
+      expect(runtime.getMobileDisplayMode('pty-1')).toBe('auto')
+      expect(runtime.getDriver('pty-1')).toEqual({ kind: 'mobile', clientId: 'dev-mobile-1' })
+
+      // Subsequent desktop Restore returns to the captured 120x40 desktop baseline.
+      await runtime.reclaimTerminalForDesktop('pty-1')
+      expect(sizes.get('pty-1')).toEqual({ cols: 120, rows: 40 })
+      expect(runtime.getMobileDisplayMode('pty-1')).toBe('desktop')
+    } finally {
+      await runtime.onPtyExit('pty-1', 0)
+    }
+  })
+
+  it('preserves explicit mobile Switch-to-desktop and headless defaults even when claim is active', async () => {
+    const { runtime, sizes } = createRuntimeWithPty()
+    const headless = createRuntimeWithPty({ headless: true })
+    try {
+      // Positive control: a plain desktop Restore hold IS cleared by claim.
       await runtime.handleMobileSubscribe('pty-1', 'phone-1', { cols: 50, rows: 30 })
+      await runtime.reclaimTerminalForDesktop('pty-1')
+      await runtime.updateMobileViewport('pty-1', 'phone-1', { cols: 50, rows: 30 }, true)
+      expect(sizes.get('pty-1')).toEqual({ cols: 50, rows: 30 })
+
+      // Explicit mobile Switch-to-desktop survives desktop reclaim, claimed subscribe, and claimed viewport update.
       runtime.setMobileDisplayMode('pty-1', 'desktop')
       await runtime.applyMobileDisplayMode('pty-1')
       expect(sizes.get('pty-1')).toEqual({ cols: 120, rows: 40 })
 
       await runtime.reclaimTerminalForDesktop('pty-1')
-      runtime.handleMobileUnsubscribe('pty-1', 'phone-1')
+      await runtime.updateMobileViewport('pty-1', 'phone-1', { cols: 50, rows: 30 }, true)
+      expect(sizes.get('pty-1')).toEqual({ cols: 120, rows: 40 })
+      expect(runtime.getMobileDisplayMode('pty-1')).toBe('desktop')
 
+      runtime.handleMobileUnsubscribe('pty-1', 'phone-1')
       await runtime.handleMobileSubscribe(
         'pty-1',
         'phone-1',
@@ -92,44 +181,38 @@ describe('desktop reclaim vs explicit mobile open', () => {
       )
       expect(sizes.get('pty-1')).toEqual({ cols: 120, rows: 40 })
       expect(runtime.getMobileDisplayMode('pty-1')).toBe('desktop')
-    } finally {
-      await runtime.onPtyExit('pty-1', 0)
-    }
-  })
 
-  it('keeps headless hosts passive on explicit mobile open', async () => {
-    const { runtime, sizes } = createRuntimeWithPty({ headless: true })
-    try {
-      await runtime.handleMobileSubscribe(
+      // Headless host defaults to desktop and remains passive on claim subscribe and claim viewport update.
+      await headless.runtime.handleMobileSubscribe(
         'pty-1',
         'phone-1',
         { cols: 50, rows: 30 },
         { claim: true }
       )
-      expect(sizes.get('pty-1')).toEqual({ cols: 120, rows: 40 })
-      expect(runtime.getMobileDisplayMode('pty-1')).toBe('desktop')
+      await headless.runtime.updateMobileViewport('pty-1', 'phone-1', { cols: 50, rows: 30 }, true)
+      expect(headless.sizes.get('pty-1')).toEqual({ cols: 120, rows: 40 })
+      expect(headless.runtime.getMobileDisplayMode('pty-1')).toBe('desktop')
     } finally {
       await runtime.onPtyExit('pty-1', 0)
+      await headless.runtime.onPtyExit('pty-1', 0)
     }
   })
 
-  it('releases Restore hold when claim arrives before viewport measurement so the follow-up measured subscribe fits', async () => {
-    const { runtime, sizes } = createRuntimeWithPty()
+  it('keeps non-Restore auto-mode soft-leave records unchanged when unmeasured returns measured', async () => {
+    const { runtime, sizes, internals } = createRuntimeWithPty()
     try {
-      await runtime.handleMobileSubscribe('pty-1', 'phone-1', { cols: 50, rows: 30 })
-      await runtime.reclaimTerminalForDesktop('pty-1')
-      runtime.handleMobileUnsubscribe('pty-1', 'phone-1')
-
-      // Unclaimed unmeasured lease stays passive.
       await runtime.handleMobileSubscribe('pty-1', 'phone-1', undefined)
-      expect(runtime.getMobileDisplayMode('pty-1')).toBe('desktop')
-      runtime.handleMobileUnsubscribe('pty-1', 'phone-1')
+      const originalRecord = internals.mobileSubscribers.get('pty-1')?.get('phone-1')
+      expect(originalRecord?.wasResizedToPhone).toBe(false)
+      const originalSubscribedAt = originalRecord?.subscribedAt
 
-      // Claimed unmeasured open switches mode to auto so the follow-up measured subscribe fits.
-      await runtime.handleMobileSubscribe('pty-1', 'phone-1', undefined, { claim: true })
-      expect(runtime.getMobileDisplayMode('pty-1')).toBe('auto')
+      runtime.handleMobileUnsubscribe('pty-1', 'phone-1')
       await runtime.handleMobileSubscribe('pty-1', 'phone-1', { cols: 50, rows: 30 })
+
+      const restoredRecord = internals.mobileSubscribers.get('pty-1')?.get('phone-1')
       expect(sizes.get('pty-1')).toEqual({ cols: 50, rows: 30 })
+      expect(restoredRecord?.subscribedAt).toBe(originalSubscribedAt)
+      expect(restoredRecord?.wasResizedToPhone).toBe(false)
     } finally {
       await runtime.onPtyExit('pty-1', 0)
     }
@@ -137,10 +220,7 @@ describe('desktop reclaim vs explicit mobile open', () => {
 
   it('forwards claim through terminal.subscribe RPC to phone-fit a desktop-reclaimed PTY', async () => {
     const { runtime, sizes, handle } = createRuntimeWithPty()
-    const dispatcher = new RpcDispatcher({
-      runtime,
-      methods: [...TERMINAL_SUBSCRIBE_METHODS]
-    })
+    const dispatcher = createDispatcher(runtime)
     try {
       await runtime.handleMobileSubscribe('pty-1', 'dev-mobile-1', { cols: 50, rows: 30 })
       await runtime.reclaimTerminalForDesktop('pty-1')
@@ -177,16 +257,7 @@ describe('desktop reclaim vs explicit mobile open', () => {
             controller.abort()
           }
         },
-        {
-          callerScope: { kind: 'mobile', delegated: false },
-          pairedDeviceId: 'dev-mobile-1',
-          clientId: 'dev-mobile-1',
-          clientKind: 'mobile',
-          caller: { kind: 'paired-device', deviceId: 'dev-mobile-1' },
-          signal: controller.signal,
-          sendBinary: () => {},
-          registerBinaryStreamHandler: () => () => {}
-        }
+        mobileCallerContext(controller.signal)
       )
 
       expect(sizes.get('pty-1')).toEqual({ cols: 50, rows: 30 })

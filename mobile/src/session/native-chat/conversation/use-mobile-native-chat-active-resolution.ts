@@ -13,6 +13,7 @@ export function useMobileNativeChatActiveResolution(args: {
   activeSessionTabId: string | null
   activeHandleRef: MutableRefObject<string | null>
   nativeChatTranscriptIsLocalReadable: boolean
+  onExplicitTerminalViewSelected?: (tabId: string) => void
 }): {
   sessionViewReady: boolean
   isTabChatView: (tabId: string) => boolean
@@ -37,6 +38,7 @@ export function useMobileNativeChatActiveResolution(args: {
     activeSessionTabId,
     hostId,
     nativeChatTranscriptIsLocalReadable,
+    onExplicitTerminalViewSelected,
     worktreeId
   } = args
   const {
@@ -44,7 +46,7 @@ export function useMobileNativeChatActiveResolution(args: {
     isTabChatView,
     setTabView,
     toggleTabChatView
-  } = useMobileSessionViewMode({ hostId, worktreeId })
+  } = useMobileSessionViewMode({ hostId, worktreeId, onExplicitTerminalViewSelected })
   const tabWantsChat =
     activeSessionTab?.type === 'agent-session' ||
     (activeSessionTabId ? isTabChatView(activeSessionTabId) : false)

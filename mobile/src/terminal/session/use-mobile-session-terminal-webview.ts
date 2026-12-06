@@ -35,7 +35,8 @@ export function useMobileSessionTerminalWebview(scope: MobileSessionTabSwitching
     setSplitTerminalHandles,
     visibleTerminalHandles,
     visibleTerminalHandlesRef,
-    routeShownRef,
+    routeShown,
+    pendingClaimHandlesRef,
     getTerminalPaneViewport,
     terminalPaneViewportsRef,
     connState,
@@ -214,6 +215,7 @@ export function useMobileSessionTerminalWebview(scope: MobileSessionTabSwitching
     }
     const companion = terminals.find((terminal) => terminal.handle !== activeHandle)
     if (activeHandle && companion) {
+      pendingClaimHandlesRef.current.add(companion.handle)
       setSplitTerminalHandles([activeHandle, companion.handle])
     }
   }, [activeHandle, terminalSplitActive, setSplitTerminalHandles, terminals])
@@ -260,10 +262,10 @@ export function useMobileSessionTerminalWebview(scope: MobileSessionTabSwitching
 
   const visibleKey = visibleTerminalHandles.join('\0')
   const connStateSeenRef = useRef(connState)
-  const routeShownSeenRef = useRef(routeShownRef.current)
+  const routeShownSeenRef = useRef(routeShown)
   useEffect(() => {
     syncVisibleMobileTerminalStreams(scope, connStateSeenRef, routeShownSeenRef)
-  }, [visibleKey, connState, subscribeToTerminal, terminalResume, unsubscribeTerminal])
+  }, [visibleKey, connState, routeShown, subscribeToTerminal, terminalResume, unsubscribeTerminal])
 
   // Hidden xterms reflow to a new text size on their own, so the host's record of their screens no longer fits them.
   useEffect(() => {

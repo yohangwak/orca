@@ -37,6 +37,7 @@ export function useMobileSessionStartup(scope: MobileSessionKeyboardStateModel) 
     activeHandleRef,
     activeSessionTabTypeRef,
     pendingSelectionRef,
+    pendingInitialSessionClaimRef,
     selectedSessionTabIdRef,
     pendingBrowserFocusPageIdRef,
     pendingTerminalActivationAttemptRef,
@@ -56,6 +57,8 @@ export function useMobileSessionStartup(scope: MobileSessionKeyboardStateModel) 
     sessionTabActionSheetKeyboardHideSubRef.current?.remove()
     sessionTabActionSheetKeyboardHideSubRef.current = null
     clearTerminalCache()
+    // Mark this route open so its first resolved terminal tab claims a desktop Restore hold once.
+    pendingInitialSessionClaimRef.current = true
     setSplitTerminalHandles(null)
     terminalPaneViewportsRef.current.clear()
     activeHandleRef.current = null

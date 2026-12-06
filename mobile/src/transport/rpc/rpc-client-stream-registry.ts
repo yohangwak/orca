@@ -10,6 +10,8 @@ import type {
 } from './rpc-client-stream-request'
 import {
   buildRequestStreamUnsubscribe,
+  resetStreamsForReplay,
+  sendStreamAndStripOneShotClaim,
   updateTerminalSubscriptionViewport
 } from './rpc-client-terminal-subscription'
 import * as ready from '../../../../src/shared/remote-runtime/relay/client/relay-stream-unsubscribe'
@@ -116,11 +118,8 @@ export class RpcClientStreamRegistry {
   markForReplay(): void {
     this.activeBrowserRequestId = null
     this.pendingBrowserRequestId = null
-    for (const [id, stream] of this.streams) {
-      stream.sent = false
-      stream.receivedSnapshot = false
-      // The id named a registration on the closed socket; the replay's ready brings the new one.
-      stream.subscriptionId = undefined
+    resetStreamsForReplay(this.streams.values())
+    for (const id of this.streams.keys()) {
       this.terminalRouter.reset(id)
     }
   }
@@ -285,8 +284,7 @@ export class RpcClientStreamRegistry {
   }
 
   private send(id: string, stream: StreamRequest): boolean {
-    const { method, params, envelope } = stream
-    return this.options.sendFrame({ id, method, params, envelope })
+    return sendStreamAndStripOneShotClaim(id, stream, this.options.sendFrame)
   }
 
   private remove(id: string): void {

@@ -9,6 +9,55 @@ type MutableStreamRequest = {
   params: unknown
 }
 
+export function stripTerminalSubscribeClaim(method: string, params: unknown): unknown {
+  if (
+    method !== 'terminal.subscribe' ||
+    !params ||
+    typeof params !== 'object' ||
+    !('claim' in params)
+  ) {
+    return params
+  }
+  const next: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(params)) {
+    if (key !== 'claim') {
+      next[key] = value
+    }
+  }
+  return next
+}
+
+export function sendStreamAndStripOneShotClaim<TEnvelope>(
+  id: string,
+  stream: MutableStreamRequest & { envelope?: TEnvelope },
+  sendFrame: (frame: {
+    id: string
+    method: string
+    params: unknown
+    envelope?: TEnvelope
+  }) => boolean
+): boolean {
+  const { method, params, envelope } = stream
+  const sent = sendFrame({ id, method, params, envelope })
+  if (sent) {
+    stream.params = stripTerminalSubscribeClaim(method, params)
+  }
+  return sent
+}
+
+export function resetStreamsForReplay(
+  streams: Iterable<
+    MutableStreamRequest & { sent?: boolean; receivedSnapshot?: boolean; subscriptionId?: string }
+  >
+): void {
+  for (const stream of streams) {
+    stream.sent = false
+    stream.receivedSnapshot = false
+    stream.subscriptionId = undefined
+    stream.params = stripTerminalSubscribeClaim(stream.method, stream.params)
+  }
+}
+
 export function updateTerminalSubscriptionViewport(
   streams: Iterable<MutableStreamRequest>,
   terminal: string,

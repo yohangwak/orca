@@ -37,6 +37,9 @@ export function useMobileSessionLifecycle(scope: MobileSessionTabReconciliationM
     connStateRef,
     terminalRefs,
     pendingClaimHandlesRef,
+    pendingInitialSessionClaimRef,
+    pendingUserTabClaimIdRef,
+    pendingManualTerminalViewTabIdRef,
     initializedHandlesRef,
     terminalResume,
     activeHandleRef,
@@ -171,6 +174,9 @@ export function useMobileSessionLifecycle(scope: MobileSessionTabReconciliationM
         return
       }
       pendingClaimHandlesRef.current.clear()
+      pendingInitialSessionClaimRef.current = false
+      pendingUserTabClaimIdRef.current = null
+      pendingManualTerminalViewTabIdRef.current = null
       for (const terminalRef of terminalRefs.current.values()) {
         terminalRef.prepareForForegroundRecovery()
       }
@@ -203,6 +209,9 @@ export function useMobileSessionLifecycle(scope: MobileSessionTabReconciliationM
       return
     }
     pendingClaimHandlesRef.current.clear()
+    pendingInitialSessionClaimRef.current = false
+    pendingUserTabClaimIdRef.current = null
+    pendingManualTerminalViewTabIdRef.current = null
     recoverActiveTerminalAfterForeground({
       activeHandleRef,
       visibleTerminalHandlesRef,

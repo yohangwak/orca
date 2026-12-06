@@ -1,3 +1,9 @@
+import {
+  pendingSelectionWantsHandle,
+  type PendingSessionSelection
+} from '../../../session/tabs/pending-session-selection'
+import * as nativeChatTerminalStream from '../../../session/native-chat/conversation/mobile-native-chat-terminal-stream'
+import { terminalViewportUpdate } from '../../host-operations/mobile-terminal-operations'
 import type { RpcClient } from '../../../transport/rpc/rpc-client-contract'
 import type { TerminalWebViewHandle } from '../../webview/terminal-webview-contract'
 
@@ -77,12 +83,89 @@ export function buildMobileTerminalSubscribeParams(args: {
   }
 }
 
+export function gateMobileTerminalSubscribe(
+  scope: {
+    client: RpcClient | null
+    clientId: string | null
+    showNativeChatRef: { current: boolean }
+    activeHandleRef: { current: string | null }
+    terminalModesRef: { current: ReadonlyMap<string, string> }
+    terminalUnsubsRef: { current: ReadonlyMap<string, () => void> }
+    subscribingHandlesRef: { current: ReadonlySet<string> }
+    pendingClaimHandlesRef: { current: Set<string> }
+  },
+  handle: string,
+  claim: boolean,
+  viewport: { cols: number; rows: number } | null,
+  logSkippedGate: (reason: string) => void
+): { proceed: false } | { proceed: true; covered: boolean } {
+  const isCovered = () =>
+    nativeChatTerminalStream.isTerminalCoveredByNativeChat(
+      scope.showNativeChatRef.current,
+      scope.activeHandleRef.current,
+      handle
+    )
+  if (!scope.client || scope.clientId === null) {
+    if (claim && !isCovered()) {
+      scope.pendingClaimHandlesRef.current.add(handle)
+    }
+    logSkippedGate(!scope.client ? 'no-client' : 'no-client-identity')
+    return { proceed: false }
+  }
+  if (scope.terminalUnsubsRef.current.has(handle)) {
+    if (claim && !isCovered()) {
+      claimSubscribedMobileTerminal({
+        client: scope.client,
+        clientId: scope.clientId,
+        handle,
+        viewport,
+        displayMode: scope.terminalModesRef.current.get(handle)
+      })
+    }
+    logSkippedGate('already-subscribed')
+    return { proceed: false }
+  }
+  if (scope.subscribingHandlesRef.current.has(handle)) {
+    logSkippedGate('subscribe-in-flight')
+    return { proceed: false }
+  }
+  const covered = isCovered()
+  if (claim && !covered) {
+    scope.pendingClaimHandlesRef.current.add(handle)
+  }
+  return { proceed: true, covered }
+}
+
+export function claimSubscribedMobileTerminal(args: {
+  client: RpcClient
+  clientId: string
+  handle: string
+  viewport: { cols: number; rows: number } | null
+  displayMode: string | undefined
+}): void {
+  if (args.displayMode !== 'desktop' || !args.viewport) {
+    return
+  }
+  void terminalViewportUpdate
+    .request(args.client, {
+      terminal: args.handle,
+      client: { id: args.clientId, type: 'mobile' as const },
+      viewport: args.viewport,
+      claim: true
+    })
+    .catch(() => {})
+}
+
 export function syncVisibleMobileTerminalStreams(
   scope: {
     visibleTerminalHandlesRef: { current: readonly string[] }
     connState: string
-    routeShownRef: { current: boolean }
+    routeShown: boolean
+    showNativeChatRef: { current: boolean }
+    pendingSelectionRef: { current: PendingSessionSelection | null }
     pendingClaimHandlesRef: { current: Set<string> }
+    pendingUserTabClaimIdRef: { current: string | null }
+    pendingManualTerminalViewTabIdRef: { current: string | null }
     terminalUnsubsRef: { current: Map<string, () => void> }
     terminalResume: { canResume: (handle: string) => boolean }
     unsubscribeTerminal: (handle: string) => void
@@ -93,13 +176,29 @@ export function syncVisibleMobileTerminalStreams(
 ): void {
   const lostConnection = connStateSeenRef.current === 'connected' && scope.connState !== 'connected'
   connStateSeenRef.current = scope.connState
-  const routeShown = scope.routeShownRef.current
+  const routeShown = scope.routeShown
   const returnedToRoute = !routeShownSeenRef.current && routeShown
   routeShownSeenRef.current = routeShown
   if (lostConnection || !routeShown) {
     scope.pendingClaimHandlesRef.current.clear()
+    scope.pendingUserTabClaimIdRef.current = null
+    scope.pendingManualTerminalViewTabIdRef.current = null
   }
   const visible = scope.visibleTerminalHandlesRef.current
+  for (const handle of scope.pendingClaimHandlesRef.current) {
+    if (
+      !visible.includes(handle) &&
+      !pendingSelectionWantsHandle(scope.pendingSelectionRef.current, handle)
+    ) {
+      scope.pendingClaimHandlesRef.current.delete(handle)
+    }
+  }
+  // Queue route-return intent even while reconnecting so the first subscribe after recovery still claims.
+  if (returnedToRoute && !scope.showNativeChatRef.current) {
+    for (const handle of visible) {
+      scope.pendingClaimHandlesRef.current.add(handle)
+    }
+  }
   for (const handle of scope.terminalUnsubsRef.current.keys()) {
     if (!visible.includes(handle) || (lostConnection && scope.terminalResume.canResume(handle))) {
       scope.unsubscribeTerminal(handle)
@@ -107,7 +206,7 @@ export function syncVisibleMobileTerminalStreams(
   }
   if (scope.connState === 'connected') {
     for (const handle of visible) {
-      scope.subscribeToTerminal(handle, returnedToRoute ? { claim: true } : undefined)
+      scope.subscribeToTerminal(handle)
     }
   }
 }

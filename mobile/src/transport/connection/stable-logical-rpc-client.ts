@@ -13,6 +13,10 @@ import { readMobileStagedReply } from '../rpc/rpc-staged-reply-read'
 import { LogicalClientConnectionPath } from './logical-client-connection-path'
 import type { RelayHostReachability } from '../relay/relay-host-reachability'
 import { isRpcDeliveryUnknown } from '../rpc/rpc-delivery-ambiguity'
+import {
+  stripTerminalSubscribeClaim,
+  updateTerminalSubscriptionViewport
+} from '../rpc/rpc-client-terminal-subscription'
 import { LogicalClientCutoverError } from './logical-client-cutover-error'
 import { LogicalClientSuspendedError } from './logical-client-suspended-error'
 
@@ -115,7 +119,7 @@ export function createStableLogicalRpcClient(
       const id = ++nextSubscriptionId
       const record: SubscriptionRecord = {
         method,
-        params,
+        params: stripTerminalSubscribeClaim(method, params),
         listener,
         options,
         disposePhysical: null,
@@ -123,7 +127,7 @@ export function createStableLogicalRpcClient(
       }
       subscriptions.set(id, record)
       if (!suspended) {
-        attachSubscription(record, activeSession, generation)
+        attachSubscription(record, activeSession, generation, params)
       }
       return () => {
         if (record.cancelled) {
@@ -137,16 +141,7 @@ export function createStableLogicalRpcClient(
     },
 
     updateTerminalSubscriptionViewport(terminal, viewport) {
-      for (const record of subscriptions.values()) {
-        if (
-          record.params &&
-          typeof record.params === 'object' &&
-          'terminal' in record.params &&
-          record.params.terminal === terminal
-        ) {
-          record.params = { ...record.params, viewport }
-        }
-      }
+      updateTerminalSubscriptionViewport(subscriptions.values(), terminal, viewport)
       if (!suspended) {
         activeSession.updateTerminalSubscriptionViewport(terminal, viewport)
       }
@@ -294,11 +289,12 @@ export function createStableLogicalRpcClient(
   function attachSubscription(
     record: SubscriptionRecord,
     session: RpcClient,
-    subscriptionGeneration: number
+    subscriptionGeneration: number,
+    initialParams: unknown = record.params
   ): void {
     record.disposePhysical = session.subscribe(
       record.method,
-      record.params,
+      initialParams,
       (result) => {
         if (!closed && !record.cancelled && generation === subscriptionGeneration) {
           record.listener(result)

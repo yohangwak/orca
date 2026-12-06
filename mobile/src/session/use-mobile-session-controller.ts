@@ -73,6 +73,7 @@ export function useMobileSessionController() {
   })
   const subscriptionFoundation = Object.assign(
     nativeChatDictation,
+    { routeShown },
     useMobileSessionTerminalSubscriptionFoundation(nativeChatDictation)
   )
   const terminalSubscription = Object.assign(

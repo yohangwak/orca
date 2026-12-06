@@ -97,7 +97,9 @@ export function useMobileSessionTerminalRuntime(scope: MobileSessionScreenStateM
   const activeSessionTabTypeRef = useRef<MobileSessionTabType | null>(null)
   const pendingSelectionRef = useRef<PendingSessionSelection | null>(null)
   const pendingBrowserFocusPageIdRef = useRef<string | null>(null)
-  const switchSessionTabRef = useRef<((tab: MobileSessionTab) => void) | null>(null)
+  const switchSessionTabRef = useRef<
+    ((tab: MobileSessionTab, options?: { activate?: boolean; claim?: boolean }) => void) | null
+  >(null)
   const pendingTerminalActivationAttemptRef = useRef<string | null>(null)
   const handleCreateBrowserRef = useRef<((rawUrl?: string) => Promise<boolean>) | null>(null)
   const terminalInventoryRecoveryScope = JSON.stringify([hostId, worktreeId])

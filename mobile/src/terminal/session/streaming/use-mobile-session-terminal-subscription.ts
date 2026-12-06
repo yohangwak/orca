@@ -4,6 +4,7 @@ import * as nativeChatTerminalStream from '../../../session/native-chat/conversa
 import {
   buildMobileTerminalSubscribeParams,
   createMobileTerminalStreamLifetime,
+  gateMobileTerminalSubscribe,
   subscribeMobileTerminalSafely
 } from './mobile-terminal-stream-subscribe'
 import { mobileTerminalSnapshotByteBudget } from './terminal-snapshot-byte-budget'
@@ -56,24 +57,17 @@ export function useMobileSessionTerminalSubscription(
       const diagnostics = terminalDiagnosticsRef.current
       const logSkippedGate = (reason: string) =>
         diagnostics.streamSkipped(handle, reason, handle === activeHandleRef.current)
-      const covered = nativeChatTerminalStream.isTerminalCoveredByNativeChat(
-        showNativeChatRef.current,
-        activeHandleRef.current,
-        handle
+      const gate = gateMobileTerminalSubscribe(
+        scope,
+        handle,
+        options?.claim === true,
+        viewportRef.current,
+        logSkippedGate
       )
-      if (terminalUnsubsRef.current.has(handle) || subscribingHandlesRef.current.has(handle)) {
-        logSkippedGate(
-          terminalUnsubsRef.current.has(handle) ? 'already-subscribed' : 'subscribe-in-flight'
-        )
+      if (!gate.proceed || !client || clientId === null) {
         return false
       }
-      if (options?.claim && !covered) {
-        pendingClaimHandlesRef.current.add(handle)
-      }
-      if (!client || clientId === null) {
-        logSkippedGate(!client ? 'no-client' : 'no-client-identity')
-        return false
-      }
+      const { covered } = gate
       // Covered chat can hold a lease without a mounted WebView; gate readiness only for rendered terminals.
       if (!covered) {
         const ref = getTerminalRef(handle)

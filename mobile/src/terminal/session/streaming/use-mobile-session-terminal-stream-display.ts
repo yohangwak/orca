@@ -19,11 +19,24 @@ export function useMobileSessionTerminalStreamDisplay(
     leaseOnlyHandlesRef,
     webReadyHandlesRef,
     activeSessionTab,
+    activeSessionTabIdRef,
+    pendingManualTerminalViewTabIdRef,
     nativeChatInputLeaseReady,
     showNativeChat,
     unsubscribeTerminal,
     subscribeToTerminal
   } = scope
+  const consumeExplicitTerminalSwitchClaim = useCallback(
+    (handle: string) => {
+      const pendingTabId = pendingManualTerminalViewTabIdRef.current
+      if (!pendingTabId || pendingTabId !== activeSessionTabIdRef.current) {
+        return false
+      }
+      pendingManualTerminalViewTabIdRef.current = null
+      return scope.activeHandleRef.current === handle
+    },
+    [activeSessionTabIdRef, pendingManualTerminalViewTabIdRef, scope.activeHandleRef]
+  )
   const nativeChatStream = useMobileNativeChatTerminalStream({
     showNativeChat,
     activeHandle,
@@ -35,7 +48,8 @@ export function useMobileSessionTerminalStreamDisplay(
     leaseOnlyRef: leaseOnlyHandlesRef,
     webReadyRef: webReadyHandlesRef,
     subscribe: subscribeToTerminal,
-    unsubscribe: unsubscribeTerminal
+    unsubscribe: unsubscribeTerminal,
+    consumeExplicitTerminalSwitchClaim
   })
 
   const toggleInFlightRef = useRef<Set<string>>(new Set())

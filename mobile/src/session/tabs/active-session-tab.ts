@@ -9,19 +9,6 @@ export type ActiveSessionTabSelectionSource =
   | 'selected-tab'
   | 'navigation-intent'
 
-export function explicitOpenSubscribeOptions(
-  previousHandle: string | null,
-  selectionSource: string
-): { claim: true } | undefined {
-  return previousHandle === null ||
-    selectionSource === 'pending-tab' ||
-    selectionSource === 'pending-tab-local-ack' ||
-    selectionSource === 'pending-handle-tab' ||
-    selectionSource === 'pending-handle-local-ack'
-    ? { claim: true }
-    : undefined
-}
-
 export type ResolveActiveSessionTabResult<T extends SessionTabLike> = {
   activeTab: T | null
   selectionSource: ActiveSessionTabSelectionSource

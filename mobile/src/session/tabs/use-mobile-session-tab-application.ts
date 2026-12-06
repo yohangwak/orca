@@ -28,10 +28,14 @@ import {
 import type { SessionTabsApplyOutcome } from './mobile-session-tabs-stream-health'
 import { getActiveTabIdForHandle } from './terminal-tab-selection'
 import { rememberClosingTerminalHandles } from './closing-terminal-tab-handles'
-import { explicitOpenSubscribeOptions, resolveActiveSessionTab } from './active-session-tab'
+import { resolveActiveSessionTab } from './active-session-tab'
 import { activateMobileSessionTab } from './mobile-session-tab-activation'
 import { releaseTerminalCreateLock } from '../../terminal/session/creation/terminal-create-lock'
 import { withSessionTabStatusReceipts } from './mobile-session-tab-status-clock'
+import {
+  clearPendingTabApplicationClaims,
+  commitAppliedSessionTabTerminal
+} from './mobile-terminal-open-claim'
 import { withRememberedNativeChatIdentity } from '../native-chat/conversation/mobile-native-chat-eligibility'
 import type { MobileSessionTab, SessionTabsResult } from './mobile-session-tabs'
 import type { MobileSessionTerminalListModel } from '../../terminal/session/inventory/use-mobile-session-terminal-list'
@@ -65,7 +69,6 @@ export function useMobileSessionTabApplication(scope: MobileSessionTerminalListM
     markdownDocsRef,
     terminalDiagnosticsRef,
     activeHandleRef,
-    visibleTerminalHandlesRef,
     activeSessionTabTypeRef,
     pendingSelectionRef,
     pendingBrowserFocusPageIdRef,
@@ -186,6 +189,7 @@ export function useMobileSessionTabApplication(scope: MobileSessionTerminalListM
 
       const followsHost = result.navigationIntent === 'follow'
       if (followsHost) {
+        clearPendingTabApplicationClaims(scope)
         pendingSelectionRef.current = withoutPendingHandle(
           pendingSelectionRef.current?.kind === 'launched' ? null : pendingSelectionRef.current
         )
@@ -259,7 +263,7 @@ export function useMobileSessionTabApplication(scope: MobileSessionTerminalListM
           // Update the active-handle ref with state so chat coverage/rearm cannot read the wrong WebView gate.
           activeHandleRef.current = pendingActiveTerminalHandle
           setActiveHandle(pendingActiveTerminalHandle)
-          subscribeToTerminal(pendingActiveTerminalHandle, { claim: true })
+          subscribeToTerminal(pendingActiveTerminalHandle)
           return outcome
         } else {
           pendingSelectionRef.current = withoutPendingHandle(pendingSelectionRef.current)
@@ -273,21 +277,14 @@ export function useMobileSessionTabApplication(scope: MobileSessionTerminalListM
       activeSessionTabIdRef.current = active?.id ?? null
       setActiveSessionTabId(active?.id ?? null)
       if (active) {
-        const nextHandle =
-          active.type === 'terminal' && typeof active.terminal === 'string' ? active.terminal : null
-        const previous = activeHandleRef.current
-        if (
-          previous &&
-          previous !== nextHandle &&
-          !keepsTerminalPaneVisible(previous, visibleTerminalHandlesRef?.current)
-        ) {
-          unsubscribeTerminal(previous)
-        }
-        activeHandleRef.current = nextHandle
-        setActiveHandle(nextHandle)
-        if (nextHandle) {
-          subscribeToTerminal(nextHandle, explicitOpenSubscribeOptions(previous, selectionSource))
-        }
+        commitAppliedSessionTabTerminal(
+          scope,
+          followsHost,
+          active,
+          keepsTerminalPaneVisible,
+          unsubscribeTerminal,
+          subscribeToTerminal
+        )
       }
       return outcome
     },

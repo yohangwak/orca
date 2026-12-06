@@ -5,6 +5,7 @@ import {
   withoutPendingTabId
 } from './pending-session-selection'
 import { sessionTabClose } from './mobile-session-tab-write-operations'
+import { claimConfirmedCloseLanding } from './mobile-terminal-open-claim'
 import { createClosingTerminalTab } from './closing-terminal-tab-handles'
 import {
   sessionTerminalClose,
@@ -181,7 +182,7 @@ export function useMobileSessionCloseActions(scope: MobileSessionContentCreateAc
             : withoutPendingHandle(pendingSelectionRef.current)
           setActiveHandle(replacement?.handle ?? null)
           if (replacement) {
-            subscribeToTerminal(replacement.handle, { claim: true })
+            subscribeToTerminal(replacement.handle)
           }
         }
       }
@@ -213,14 +214,15 @@ export function useMobileSessionCloseActions(scope: MobileSessionContentCreateAc
         ? mobileSessionCloseLanding(sessionTabsRef.current, tab.id, closingTogether)
         : undefined
     if (landing) {
-      switchSessionTab(landing)
+      // Stay passive during optimistic close; only a host-confirmed close claims the landing terminal.
+      switchSessionTab(landing, { claim: false })
     }
     // A tab that stays open takes you back to it, unless you've moved on since.
     const keepTab = (code?: string) => {
       showCloseFailed(code)
       // The latest switch: the one this close captured still thinks the closed tab is open.
       if (landing && activeSessionTabIdRef.current === landing.id) {
-        switchSessionTabRef.current?.(tab)
+        switchSessionTabRef.current?.(tab, { claim: false })
       }
     }
     try {
@@ -236,6 +238,7 @@ export function useMobileSessionCloseActions(scope: MobileSessionContentCreateAc
       if (!response.accepted || response.value.refused) {
         keepTab(reply.ok ? undefined : reply.error.code)
       } else {
+        claimConfirmedCloseLanding(scope, landing)
         const chatScope = mobileNativeChatScopeKey(hostId, worktreeId, tab.id)
         if (chatScope && response.value.retirementConfirmed) {
           closeMobileNativeChatTabDraft(chatScope)

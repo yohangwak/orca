@@ -39,21 +39,11 @@ export function useMobileNativeChatController(args: {
   // Any accepted chat write clears the held failure banner, including answers and permission replies.
   onQueuedEditNotice?: (message: string) => void
   onSendResolved: () => void
+  onExplicitTerminalViewSelected?: (tabId: string) => void
 }): MobileNativeChatController {
-  const {
-    client,
-    hostId,
-    worktreeId,
-    activeSessionTab,
-    activeSessionTabId,
-    activeHandleRef,
-    deviceTokenRef,
-    nativeChatInputLeaseReady,
-    connState,
-    agentSessionHostSupport = null,
-    onSendError,
-    onSendResolved
-  } = args
+  const { client, hostId, worktreeId, activeSessionTab, activeSessionTabId, activeHandleRef } = args
+  const { deviceTokenRef, nativeChatInputLeaseReady, connState, onSendError, onSendResolved } = args
+  const agentSessionHostSupport = args.agentSessionHostSupport ?? null
   const {
     activeChatAgent,
     activeChatAgentConfirmed,

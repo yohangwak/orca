@@ -26,6 +26,8 @@ export function useMobileSessionTabSwitching(scope: MobileSessionKeyboardStateMo
     visibleTerminalHandlesRef,
     activeSessionTabTypeRef,
     pendingSelectionRef,
+    pendingInitialSessionClaimRef,
+    pendingUserTabClaimIdRef,
     switchSessionTabRef,
     unsubscribeTerminal,
     subscribeToTerminal,
@@ -44,7 +46,10 @@ export function useMobileSessionTabSwitching(scope: MobileSessionKeyboardStateMo
   // Silent: only the sidebar row the user taps buzzes, never a landing tab, link or split focus.
   // Why: unsubscribe restores old dims (clears phone-fit banner); resubscribe phone-fits the new one.
   const switchTab = useCallback(
-    (handle: string) => {
+    (handle: string, options?: { claim?: boolean }) => {
+      const shouldClaim = options?.claim !== false
+      pendingInitialSessionClaimRef.current = false
+      pendingUserTabClaimIdRef.current = null
       const matchingTab = sessionTabs.find(
         (tab): tab is Extract<MobileSessionTab, { type: 'terminal' }> =>
           tab.type === 'terminal' && tab.terminal === handle
@@ -74,7 +79,7 @@ export function useMobileSessionTabSwitching(scope: MobileSessionKeyboardStateMo
       ) {
         unsubscribeTerminal(handle)
       }
-      subscribeToTerminal(handle, { claim: true })
+      subscribeToTerminal(handle, shouldClaim ? { claim: true } : undefined)
       if (client) {
         if (matchingTab) {
           void activateMobileSessionTab(client, {
@@ -101,7 +106,7 @@ export function useMobileSessionTabSwitching(scope: MobileSessionKeyboardStateMo
   )
 
   const switchSessionTab = useCallback(
-    (tab: MobileSessionTab, options?: { activate?: boolean }) => {
+    (tab: MobileSessionTab, options?: { activate?: boolean; claim?: boolean }) => {
       if (isCachedActiveDocumentRetap(tab, activeSessionTabId, { markdownDocs, fileDocs })) {
         return
       }
@@ -115,10 +120,12 @@ export function useMobileSessionTabSwitching(scope: MobileSessionKeyboardStateMo
           ) {
             return
           }
-          switchTab(tab.terminal)
+          switchTab(tab.terminal, options)
           return
         }
         terminalDiagnosticsRef.current.tabSwitch('terminal', tab.id, true)
+        pendingInitialSessionClaimRef.current = false
+        pendingUserTabClaimIdRef.current = options?.claim === false ? null : tab.id
         pendingSelectionRef.current = { kind: 'tab', tabId: tab.id }
         activeSessionTabTypeRef.current = 'terminal'
         setActiveSessionTabId(tab.id)
@@ -145,6 +152,8 @@ export function useMobileSessionTabSwitching(scope: MobileSessionKeyboardStateMo
       }
 
       terminalDiagnosticsRef.current.tabSwitch(tab.type, tab.id, false)
+      pendingInitialSessionClaimRef.current = false
+      pendingUserTabClaimIdRef.current = null
       pendingSelectionRef.current = { kind: 'tab', tabId: tab.id }
       activeSessionTabTypeRef.current = tab.type
       setActiveSessionTabId(tab.id)

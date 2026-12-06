@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import type { MobileSessionItemLink } from './mobile-session-item-target'
 import { botItemsPageKey, useBotItemsPageInFront } from '../bots/bot-items-page-host'
 import { useMobileScreenDictation } from './use-mobile-screen-dictation'
@@ -55,6 +55,10 @@ export function useMobileSessionNativeChatDictation(
     activeHandle,
     connected: connState === 'connected'
   })
+  const pendingManualTerminalViewTabIdRef = useRef<string | null>(null)
+  const onExplicitTerminalViewSelected = useCallback((tabId: string) => {
+    pendingManualTerminalViewTabIdRef.current = tabId
+  }, [])
   const nativeChatController = useMobileNativeChatController({
     itemLink,
     client,
@@ -71,7 +75,8 @@ export function useMobileSessionNativeChatDictation(
     agentSessionHostSupport,
     onSendError: nativeChatSendError.show,
     onQueuedEditNotice: showToast,
-    onSendResolved: nativeChatSendError.clear
+    onSendResolved: nativeChatSendError.clear,
+    onExplicitTerminalViewSelected
   })
   const { toggleTabChatView, showNativeChat, showNativeChatRef } = nativeChatController
   nativeChatSendError.bannerMountedRef.current = showNativeChat
@@ -124,6 +129,7 @@ export function useMobileSessionNativeChatDictation(
     markNativeChatInputLeaseReady,
     clearNativeChatInputLease,
     nativeChatController,
+    pendingManualTerminalViewTabIdRef,
     getSendCompletionGeneration,
     toggleTabChatView,
     showNativeChat,

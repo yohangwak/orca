@@ -13,9 +13,9 @@ export abstract class OrcaRuntimeWithHandleMobileSubscribeInternal extends OrcaR
   ): Promise<boolean> {
     // A fresh view must not inherit a departed phone's claim.
     this.resetMobileDisplayModeForFreshViewer(ptyId)
-    if (options?.claim) {
-      this.releaseDesktopReclaimForExplicitOpen(ptyId)
-    }
+    const releasedDesktopReclaim = options?.claim
+      ? this.releaseDesktopReclaimForExplicitOpen(ptyId)
+      : false
     const mode = this.getMobileDisplayMode(ptyId)
 
     // Any new subscriber supersedes the prior client's pending restore.
@@ -30,8 +30,13 @@ export abstract class OrcaRuntimeWithHandleMobileSubscribeInternal extends OrcaR
     if (softLeaver && softLeaver.clientId === clientId) {
       clearTimeout(softLeaver.timer)
       this.pendingSoftLeavers.delete(ptyId)
-      // A passive desktop-mode leave captured no restore baseline; fall through to fresh subscribe when reclaiming phone-fit.
-      if (mode === 'desktop' || softLeaver.record.wasResizedToPhone || !viewport) {
+      // A passive desktop-mode leave captured no restore baseline; fall through only when this open released a Restore hold.
+      if (
+        !releasedDesktopReclaim ||
+        mode === 'desktop' ||
+        softLeaver.record.wasResizedToPhone ||
+        !viewport
+      ) {
         let inner = this.mobileSubscribers.get(ptyId)
         if (!inner) {
           inner = new Map()

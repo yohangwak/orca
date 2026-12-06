@@ -22,6 +22,7 @@ export function useMobileNativeChatTerminalStream(args: {
   // False when a local gate skipped the subscribe.
   subscribe: (handle: string, options?: { claim?: boolean }) => boolean
   unsubscribe: (handle: string) => void
+  consumeExplicitTerminalSwitchClaim?: (handle: string) => boolean
 }): {
   notifyWebReady: (handle: string, wasAlreadyReady: boolean) => void
   notifyListedHandles: (liveHandles: ReadonlySet<string>) => void
@@ -168,12 +169,14 @@ export function useMobileNativeChatTerminalStream(args: {
           }
           args.unsubscribe(handle)
           coveredHandleRef.current = null
-          args.subscribe(handle, { claim: true })
+          const claim = args.consumeExplicitTerminalSwitchClaim?.(handle) === true
+          args.subscribe(handle, claim ? { claim: true } : undefined)
         }
       ),
     [
       args.activeHandle,
       args.activeTabType,
+      args.consumeExplicitTerminalSwitchClaim,
       args.leaseOnlyRef,
       args.leaseReady,
       args.showNativeChat,

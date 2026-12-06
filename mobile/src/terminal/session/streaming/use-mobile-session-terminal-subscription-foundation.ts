@@ -1,4 +1,4 @@
-import { useRef, useCallback, useState } from 'react'
+import { useLayoutEffect, useRef, useCallback, useState } from 'react'
 import type { MobileSessionNativeChatDictationModel } from '../../../session/use-mobile-session-native-chat-dictation'
 import { TerminalResumeState } from './terminal-stream-resume'
 
@@ -21,10 +21,17 @@ export function useMobileSessionTerminalSubscriptionFoundation(
     subscribeSeqRef,
     layoutSeqRef,
     nativeChatInputLeaseReadyRef,
-    clearNativeChatInputLease
+    clearNativeChatInputLease,
+    pendingManualTerminalViewTabIdRef
   } = scope
   const [terminalResume] = useState(() => new TerminalResumeState())
   const pendingClaimHandlesRef = useRef<Set<string>>(new Set())
+  const pendingInitialSessionClaimRef = useRef(true)
+  const pendingUserTabClaimIdRef = useRef<string | null>(null)
+  const terminalModesRef = useRef(scope.terminalModes)
+  useLayoutEffect(() => {
+    terminalModesRef.current = scope.terminalModes
+  }, [scope.terminalModes])
   const getTerminalRef = useCallback((handle: string | null) => {
     return handle ? terminalRefs.current.get(handle) : undefined
   }, [])
@@ -77,6 +84,8 @@ export function useMobileSessionTerminalSubscriptionFoundation(
     subscribingHandlesRef.current.clear()
     leaseOnlyHandlesRef.current.clear()
     pendingClaimHandlesRef.current.clear()
+    pendingUserTabClaimIdRef.current = null
+    pendingManualTerminalViewTabIdRef.current = null
     initializedHandlesRef.current.clear()
     terminalResume.forget()
     terminalDiagnosticsRef.current.clearTerminalCache()
@@ -93,6 +102,9 @@ export function useMobileSessionTerminalSubscriptionFoundation(
   return {
     terminalResume,
     pendingClaimHandlesRef,
+    pendingInitialSessionClaimRef,
+    pendingUserTabClaimIdRef,
+    terminalModesRef,
     getTerminalRef,
     unsubscribeTerminal,
     unsubscribeTerminalRef,
@@ -102,5 +114,6 @@ export function useMobileSessionTerminalSubscriptionFoundation(
 }
 
 export type MobileSessionTerminalSubscriptionFoundationModel =
-  MobileSessionNativeChatDictationModel &
-    ReturnType<typeof useMobileSessionTerminalSubscriptionFoundation>
+  MobileSessionNativeChatDictationModel & { routeShown: boolean } & ReturnType<
+      typeof useMobileSessionTerminalSubscriptionFoundation
+    >

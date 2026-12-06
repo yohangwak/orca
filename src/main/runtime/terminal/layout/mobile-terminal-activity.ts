@@ -6,6 +6,7 @@ import { clampTerminalViewport } from '../../../../shared/terminal/viewport/term
 export abstract class OrcaRuntimeWithMobileTookFloor extends OrcaRuntimeWithMarkPtyLivenessUnverifiable {
   abstract applyMobileDisplayMode(ptyId: string): Promise<boolean>
   abstract setMobileDisplayMode(ptyId: string, mode: 'auto' | 'desktop'): void
+  protected abstract releaseDesktopReclaimForExplicitOpen(ptyId: string): boolean
 
   // Mobile gestures reclaim desktop take-back and fit the active viewport; mobile-to-mobile handoffs preserve resize.
   async mobileTookFloor(
@@ -53,13 +54,15 @@ export abstract class OrcaRuntimeWithMobileTookFloor extends OrcaRuntimeWithMark
   async updateMobileViewport(
     ptyId: string,
     clientId: string,
-    viewport: { cols: number; rows: number }
+    viewport: { cols: number; rows: number },
+    claim = false
   ): Promise<{ updated: boolean; applied: boolean }> {
     const inner = this.mobileSubscribers.get(ptyId)
     const sub = inner?.get(clientId)
     if (!sub) {
       return { updated: false, applied: false }
     }
+    const releasedDesktopReclaim = claim ? this.releaseDesktopReclaimForExplicitOpen(ptyId) : false
     sub.viewport = viewport
     sub.lastActedAt = Date.now()
 
@@ -68,8 +71,21 @@ export abstract class OrcaRuntimeWithMobileTookFloor extends OrcaRuntimeWithMark
       // Watching at desktop dims — viewport is informational only.
       return { updated: true, applied: false }
     }
-    if (this.getDriver(ptyId).kind === 'desktop') {
+    if (!releasedDesktopReclaim && this.getDriver(ptyId).kind === 'desktop') {
       return { updated: true, applied: false }
+    }
+    // Reclaiming an already-subscribed pane from a Restore hold must capture its desktop baseline before fitting.
+    if (releasedDesktopReclaim && !sub.wasResizedToPhone) {
+      const heldOverride = this.terminalFitOverrides.get(ptyId)
+      const someoneAlreadyFitted = [...inner!.values()].some((s) => s.wasResizedToPhone)
+      const currentSize = this.getTerminalSize(ptyId)
+      const rendererSize = this.lastRendererSizes.get(ptyId)
+      sub.previousCols ??=
+        heldOverride?.previousCols ??
+        (someoneAlreadyFitted ? null : (rendererSize?.cols ?? currentSize?.cols ?? null))
+      sub.previousRows ??=
+        heldOverride?.previousRows ??
+        (someoneAlreadyFitted ? null : (rendererSize?.rows ?? currentSize?.rows ?? null))
     }
     // Drive PTY dims by the most-recent-actor (just updated to this client).
     const winner = this.pickMostRecentActor(inner!)
