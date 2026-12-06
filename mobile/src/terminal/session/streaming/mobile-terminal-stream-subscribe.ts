@@ -54,3 +54,60 @@ export function subscribeMobileTerminalSafely(
     return () => {}
   }
 }
+
+export function buildMobileTerminalSubscribeParams(args: {
+  handle: string
+  clientId: string
+  viewport: { cols: number; rows: number } | undefined
+  claim: boolean
+  capabilities: Record<string, unknown>
+  resumeParams: Record<string, unknown>
+  snapshotByteBudget: number | undefined
+}): Record<string, unknown> {
+  return {
+    terminal: args.handle,
+    client: { id: args.clientId, type: 'mobile' as const },
+    viewport: args.viewport,
+    ...(args.claim ? { claim: true } : {}),
+    capabilities: args.capabilities,
+    ...args.resumeParams,
+    ...(args.snapshotByteBudget === undefined
+      ? {}
+      : { snapshotByteBudget: args.snapshotByteBudget })
+  }
+}
+
+export function syncVisibleMobileTerminalStreams(
+  scope: {
+    visibleTerminalHandlesRef: { current: readonly string[] }
+    connState: string
+    routeShownRef: { current: boolean }
+    pendingClaimHandlesRef: { current: Set<string> }
+    terminalUnsubsRef: { current: Map<string, () => void> }
+    terminalResume: { canResume: (handle: string) => boolean }
+    unsubscribeTerminal: (handle: string) => void
+    subscribeToTerminal: (handle: string, options?: { claim?: boolean }) => void
+  },
+  connStateSeenRef: { current: string },
+  routeShownSeenRef: { current: boolean }
+): void {
+  const lostConnection = connStateSeenRef.current === 'connected' && scope.connState !== 'connected'
+  connStateSeenRef.current = scope.connState
+  const routeShown = scope.routeShownRef.current
+  const returnedToRoute = !routeShownSeenRef.current && routeShown
+  routeShownSeenRef.current = routeShown
+  if (lostConnection || !routeShown) {
+    scope.pendingClaimHandlesRef.current.clear()
+  }
+  const visible = scope.visibleTerminalHandlesRef.current
+  for (const handle of scope.terminalUnsubsRef.current.keys()) {
+    if (!visible.includes(handle) || (lostConnection && scope.terminalResume.canResume(handle))) {
+      scope.unsubscribeTerminal(handle)
+    }
+  }
+  if (scope.connState === 'connected') {
+    for (const handle of visible) {
+      scope.subscribeToTerminal(handle, returnedToRoute ? { claim: true } : undefined)
+    }
+  }
+}

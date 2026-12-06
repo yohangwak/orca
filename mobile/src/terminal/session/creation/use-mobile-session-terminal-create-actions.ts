@@ -239,7 +239,7 @@ export function useMobileSessionTerminalCreateActions(scope: MobileSessionAttach
           terminalsRef.current = next
           return next
         })
-        subscribeToTerminal(createdHandle)
+        subscribeToTerminal(createdHandle, { claim: true })
         if (options?.initialPrompt?.trim()) {
           void client
             .sendRequest(

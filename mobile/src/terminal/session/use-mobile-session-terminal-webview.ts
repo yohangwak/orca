@@ -7,6 +7,7 @@ import {
 import { TERMINAL_ORDERED_INPUT_CAPABILITY } from '../../../../src/shared/terminal/input/terminal-ordered-input'
 import { useRouteCapability } from '../../worktree/execution-hosts/use-workspace-client'
 import { pendingSelectionWantsHandle } from '../../session/tabs/pending-session-selection'
+import { syncVisibleMobileTerminalStreams } from './streaming/mobile-terminal-stream-subscribe'
 import { useEffect, useCallback, useRef } from 'react'
 import type { TerminalWebViewHandle } from '../webview/terminal-webview-contract'
 import type { TerminalFrame } from '../webview/terminal-webview-messages'
@@ -34,6 +35,7 @@ export function useMobileSessionTerminalWebview(scope: MobileSessionTabSwitching
     setSplitTerminalHandles,
     visibleTerminalHandles,
     visibleTerminalHandlesRef,
+    routeShownRef,
     getTerminalPaneViewport,
     terminalPaneViewportsRef,
     connState,
@@ -258,21 +260,9 @@ export function useMobileSessionTerminalWebview(scope: MobileSessionTabSwitching
 
   const visibleKey = visibleTerminalHandles.join('\0')
   const connStateSeenRef = useRef(connState)
+  const routeShownSeenRef = useRef(routeShownRef.current)
   useEffect(() => {
-    const visible = visibleTerminalHandlesRef.current
-    // Cancel resumable streams on a lost connection, or the shell replays them as snapshots; connected resubscribes each from where its xterm stopped.
-    const lostConnection = connStateSeenRef.current === 'connected' && connState !== 'connected'
-    connStateSeenRef.current = connState
-    for (const handle of terminalUnsubsRef.current.keys()) {
-      if (!visible.includes(handle) || (lostConnection && terminalResume.canResume(handle))) {
-        unsubscribeTerminal(handle)
-      }
-    }
-    if (connState === 'connected') {
-      for (const handle of visible) {
-        subscribeToTerminal(handle)
-      }
-    }
+    syncVisibleMobileTerminalStreams(scope, connStateSeenRef, routeShownSeenRef)
   }, [visibleKey, connState, subscribeToTerminal, terminalResume, unsubscribeTerminal])
 
   // Hidden xterms reflow to a new text size on their own, so the host's record of their screens no longer fits them.

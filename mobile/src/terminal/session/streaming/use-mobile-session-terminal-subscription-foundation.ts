@@ -24,6 +24,7 @@ export function useMobileSessionTerminalSubscriptionFoundation(
     clearNativeChatInputLease
   } = scope
   const [terminalResume] = useState(() => new TerminalResumeState())
+  const pendingClaimHandlesRef = useRef<Set<string>>(new Set())
   const getTerminalRef = useCallback((handle: string | null) => {
     return handle ? terminalRefs.current.get(handle) : undefined
   }, [])
@@ -34,6 +35,7 @@ export function useMobileSessionTerminalSubscriptionFoundation(
       terminalUnsubsRef.current.delete(handle)
       subscribingHandlesRef.current.delete(handle)
       leaseOnlyHandlesRef.current.delete(handle)
+      pendingClaimHandlesRef.current.delete(handle)
       terminalDiagnosticsRef.current.terminalUnsubscribed(handle)
       subscribeSeqRef.current.set(handle, (subscribeSeqRef.current.get(handle) ?? 0) + 1)
       // Reset sequence state so a fresh subscription’s first snapshot cannot look stale.
@@ -74,6 +76,7 @@ export function useMobileSessionTerminalSubscriptionFoundation(
     terminalUnsubsRef.current.clear()
     subscribingHandlesRef.current.clear()
     leaseOnlyHandlesRef.current.clear()
+    pendingClaimHandlesRef.current.clear()
     initializedHandlesRef.current.clear()
     terminalResume.forget()
     terminalDiagnosticsRef.current.clearTerminalCache()
@@ -89,6 +92,7 @@ export function useMobileSessionTerminalSubscriptionFoundation(
   }, [clearNativeChatInputLease, terminalResume])
   return {
     terminalResume,
+    pendingClaimHandlesRef,
     getTerminalRef,
     unsubscribeTerminal,
     unsubscribeTerminalRef,

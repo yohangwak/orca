@@ -175,11 +175,29 @@ export abstract class OrcaRuntimeWithApplyLayout extends OrcaRuntimeWithPickMost
   }
 
   setMobileDisplayMode(ptyId: string, mode: 'auto' | 'desktop'): void {
+    this.desktopReclaimedPtyIds.delete(ptyId)
     if (mode === this.getDefaultMobileDisplayMode(ptyId)) {
       this.mobileDisplayModes.delete(ptyId)
     } else {
       this.mobileDisplayModes.set(ptyId, mode)
     }
+  }
+
+  protected markDesktopReclaimed(ptyId: string): void {
+    const wasExplicitDesktop =
+      this.getMobileDisplayMode(ptyId) === 'desktop' && !this.desktopReclaimedPtyIds.has(ptyId)
+    this.setMobileDisplayMode(ptyId, 'desktop')
+    if (!wasExplicitDesktop && this.getDefaultMobileDisplayMode(ptyId) === 'auto') {
+      this.desktopReclaimedPtyIds.add(ptyId)
+    }
+  }
+
+  protected releaseDesktopReclaimForExplicitOpen(ptyId: string): boolean {
+    if (!this.desktopReclaimedPtyIds.delete(ptyId)) {
+      return false
+    }
+    this.setMobileDisplayMode(ptyId, 'auto')
+    return true
   }
 
   getMobileDisplayMode(ptyId: string): 'auto' | 'desktop' {

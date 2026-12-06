@@ -36,6 +36,7 @@ export function useMobileSessionLifecycle(scope: MobileSessionTabReconciliationM
     setHostName,
     connStateRef,
     terminalRefs,
+    pendingClaimHandlesRef,
     initializedHandlesRef,
     terminalResume,
     activeHandleRef,
@@ -169,6 +170,7 @@ export function useMobileSessionLifecycle(scope: MobileSessionTabReconciliationM
       if (!shouldRecover) {
         return
       }
+      pendingClaimHandlesRef.current.clear()
       for (const terminalRef of terminalRefs.current.values()) {
         terminalRef.prepareForForegroundRecovery()
       }
@@ -200,6 +202,7 @@ export function useMobileSessionLifecycle(scope: MobileSessionTabReconciliationM
     if (AppState.currentState !== 'active') {
       return
     }
+    pendingClaimHandlesRef.current.clear()
     recoverActiveTerminalAfterForeground({
       activeHandleRef,
       visibleTerminalHandlesRef,

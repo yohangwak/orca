@@ -20,7 +20,7 @@ export function useMobileNativeChatTerminalStream(args: {
   leaseOnlyRef: MutableRefObject<Set<string>>
   webReadyRef: MutableRefObject<Set<string>>
   // False when a local gate skipped the subscribe.
-  subscribe: (handle: string) => boolean
+  subscribe: (handle: string, options?: { claim?: boolean }) => boolean
   unsubscribe: (handle: string) => void
 }): {
   notifyWebReady: (handle: string, wasAlreadyReady: boolean) => void
@@ -168,7 +168,7 @@ export function useMobileNativeChatTerminalStream(args: {
           }
           args.unsubscribe(handle)
           coveredHandleRef.current = null
-          args.subscribe(handle)
+          args.subscribe(handle, { claim: true })
         }
       ),
     [

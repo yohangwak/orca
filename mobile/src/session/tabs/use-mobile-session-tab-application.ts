@@ -28,7 +28,7 @@ import {
 import type { SessionTabsApplyOutcome } from './mobile-session-tabs-stream-health'
 import { getActiveTabIdForHandle } from './terminal-tab-selection'
 import { rememberClosingTerminalHandles } from './closing-terminal-tab-handles'
-import { resolveActiveSessionTab } from './active-session-tab'
+import { explicitOpenSubscribeOptions, resolveActiveSessionTab } from './active-session-tab'
 import { activateMobileSessionTab } from './mobile-session-tab-activation'
 import { releaseTerminalCreateLock } from '../../terminal/session/creation/terminal-create-lock'
 import { withSessionTabStatusReceipts } from './mobile-session-tab-status-clock'
@@ -259,7 +259,7 @@ export function useMobileSessionTabApplication(scope: MobileSessionTerminalListM
           // Update the active-handle ref with state so chat coverage/rearm cannot read the wrong WebView gate.
           activeHandleRef.current = pendingActiveTerminalHandle
           setActiveHandle(pendingActiveTerminalHandle)
-          subscribeToTerminal(pendingActiveTerminalHandle)
+          subscribeToTerminal(pendingActiveTerminalHandle, { claim: true })
           return outcome
         } else {
           pendingSelectionRef.current = withoutPendingHandle(pendingSelectionRef.current)
@@ -286,7 +286,7 @@ export function useMobileSessionTabApplication(scope: MobileSessionTerminalListM
         activeHandleRef.current = nextHandle
         setActiveHandle(nextHandle)
         if (nextHandle) {
-          subscribeToTerminal(nextHandle)
+          subscribeToTerminal(nextHandle, explicitOpenSubscribeOptions(previous, selectionSource))
         }
       }
       return outcome

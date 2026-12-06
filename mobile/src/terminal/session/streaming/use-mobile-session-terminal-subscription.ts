@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 import { isTerminalOscLinkRanges } from '../../../../../src/shared/terminal/links/terminal-osc-link-ranges'
 import * as nativeChatTerminalStream from '../../../session/native-chat/conversation/mobile-native-chat-terminal-stream'
 import {
+  buildMobileTerminalSubscribeParams,
   createMobileTerminalStreamLifetime,
   subscribeMobileTerminalSafely
 } from './mobile-terminal-stream-subscribe'
@@ -30,6 +31,7 @@ export function useMobileSessionTerminalSubscription(
     terminalUnsubsRef,
     subscribingHandlesRef,
     leaseOnlyHandlesRef,
+    pendingClaimHandlesRef,
     initializedHandlesRef,
     terminalResume,
     terminalDiagnosticsRef,
@@ -48,33 +50,30 @@ export function useMobileSessionTerminalSubscription(
     signalTerminalInventoryRecovery
   } = scope
   const subscribeToTerminal = useCallback(
-    (handle: string): boolean => {
+    (handle: string, options?: { claim?: boolean }): boolean => {
       const { viewportRef, viewportMeasuredRef, terminalFrameRef } =
         getTerminalPaneViewport?.(handle) ?? scope
       const diagnostics = terminalDiagnosticsRef.current
       const logSkippedGate = (reason: string) =>
         diagnostics.streamSkipped(handle, reason, handle === activeHandleRef.current)
-      if (!client) {
-        logSkippedGate('no-client')
-        return false
-      }
-      if (clientId === null) {
-        logSkippedGate('no-client-identity')
-        return false
-      }
-      if (terminalUnsubsRef.current.has(handle)) {
-        logSkippedGate('already-subscribed')
-        return false
-      }
-      if (subscribingHandlesRef.current.has(handle)) {
-        logSkippedGate('subscribe-in-flight')
-        return false
-      }
       const covered = nativeChatTerminalStream.isTerminalCoveredByNativeChat(
         showNativeChatRef.current,
         activeHandleRef.current,
         handle
       )
+      if (terminalUnsubsRef.current.has(handle) || subscribingHandlesRef.current.has(handle)) {
+        logSkippedGate(
+          terminalUnsubsRef.current.has(handle) ? 'already-subscribed' : 'subscribe-in-flight'
+        )
+        return false
+      }
+      if (options?.claim && !covered) {
+        pendingClaimHandlesRef.current.add(handle)
+      }
+      if (!client || clientId === null) {
+        logSkippedGate(!client ? 'no-client' : 'no-client-identity')
+        return false
+      }
       // Covered chat can hold a lease without a mounted WebView; gate readiness only for rendered terminals.
       if (!covered) {
         const ref = getTerminalRef(handle)
@@ -146,15 +145,15 @@ export function useMobileSessionTerminalSubscription(
       // Send viewport in subscribe so host fitting precedes snapshot serialization without a focus/fit race.
       const stopStream = subscribeMobileTerminalSafely(
         client,
-        {
-          terminal: handle,
-          client: { id: clientId, type: 'mobile' as const },
+        buildMobileTerminalSubscribeParams({
+          handle,
+          clientId,
           viewport: sentViewport,
+          claim: !covered && pendingClaimHandlesRef.current.delete(handle),
           capabilities: outputAck.capabilities,
-          ...resume.params,
-          // Omit absent native budgets to preserve older hosts’ subscribe shape.
-          ...(snapshotByteBudget === undefined ? {} : { snapshotByteBudget })
-        },
+          resumeParams: resume.params,
+          snapshotByteBudget
+        }),
         (result) => {
           if (!lifetime.isCurrent()) {
             return
@@ -316,9 +315,7 @@ export function useMobileSessionTerminalSubscription(
       signalTerminalInventoryRecovery
     ]
   )
-  return {
-    subscribeToTerminal
-  }
+  return { subscribeToTerminal }
 }
 
 export type MobileSessionTerminalSubscriptionModel =
