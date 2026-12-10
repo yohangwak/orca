@@ -1,0 +1,92 @@
+diff --git a/mobile/src/hooks/use-active-worktree-scroll.ts b/mobile/src/hooks/use-active-worktree-scroll.ts
+index 82352255d5f..b62cc43adc6 100644
+--- a/mobile/src/hooks/use-active-worktree-scroll.ts
++++ b/mobile/src/hooks/use-active-worktree-scroll.ts
+@@ -38,6 +38,7 @@ export function useActiveWorktreeScroll<T extends WithId, S>(
+           (item) => item.row.worktreeId === worktreeId
+         )
+         if (itemIndex !== -1) {
++          ;(globalThis as any).__sdbgPush?.(`scrollTo s${sectionIndex} i${itemIndex} vis=${typeof document !== 'undefined' ? document.visibilityState : '-'}`)
+           sectionListRef.current?.scrollToLocation({
+             sectionIndex,
+             itemIndex,
+@@ -67,6 +68,7 @@ export function useActiveWorktreeScroll<T extends WithId, S>(
+   const onScrollToIndexFailed = useCallback(
+     (info: { averageItemLength: number }) => {
+       const target = lastScrolledActiveIdRef.current
++      ;(globalThis as any).__sdbgPush?.(`failed idx=${(info as any).index} hi=${(info as any).highestMeasuredFrameIndex}`)
+       if (!target) {
+         return
+       }
+diff --git a/mobile/src/host-screen/workspace-list/host-workspace-list.tsx b/mobile/src/host-screen/workspace-list/host-workspace-list.tsx
+index 543fd0fcb33..f5ec16f1f6a 100644
+--- a/mobile/src/host-screen/workspace-list/host-workspace-list.tsx
++++ b/mobile/src/host-screen/workspace-list/host-workspace-list.tsx
+@@ -1,5 +1,5 @@
+-import { useCallback, useEffect, useMemo, useRef, type ReactElement } from 'react'
+-import { AccessibilityInfo, Animated, Platform, RefreshControl, View } from 'react-native'
++import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
++import { AccessibilityInfo, Animated, Platform, RefreshControl, Text, View } from 'react-native'
+ import { isBotsListRow, useMobileBotsListParts } from '../../bots/use-mobile-bots-list-parts'
+ import { TransientToast } from '../../components/feedback/TransientToast'
+ import { useOptionalHostProtocolGates } from '../../components/host-connection/host-protocol-gates-context'
+@@ -364,6 +364,7 @@ export function HostWorkspaceList({
+         />
+       )}
+       {bots.sheets}
++      <SDbg listRef={activeWorktreeScroll.sectionListRef} />
+       <TransientToast message={notice} bottomInset={bottomBarHeight} />
+     </>
+   )
+@@ -396,3 +397,51 @@ function ListSeparator({ leadingItem }: { leadingItem?: WorkspaceListItem }) {
+   // A separator keeps the neighbours it mounted with, so the Bots list draws its own dividers.
+   return isBotsListRow(leadingItem?.view) ? null : <View style={styles.separator} />
+ }
++
++const sdbgT0 = Date.now()
++const sdbgLog: string[] = []
++;(globalThis as any).__sdbgPush = (m: string) => {
++  sdbgLog.push(`${((Date.now() - sdbgT0) / 1000).toFixed(1)} ${m}`)
++  if (sdbgLog.length > 8) sdbgLog.shift()
++}
++if (typeof document !== 'undefined') {
++  document.addEventListener('visibilitychange', () => (globalThis as any).__sdbgPush(`visibility ${document.visibilityState}`))
++}
++let sdbgSeq = 0
++const sdbgLines = new Map<number, string>()
++function SDbg(p: { listRef: any }) {
++  const [, setN] = useState(0)
++  const [id] = useState(() => ++sdbgSeq)
++  useEffect(() => () => void sdbgLines.delete(id), [id])
++  useEffect(() => {
++    const id = setInterval(() => setN((n) => n + 1), 250)
++    return () => clearInterval(id)
++  }, [])
++  let line = 'no-list'
++  try {
++    const cur = p.listRef.current
++    const cands = [cur, cur?._component, cur?.getNode?.(), cur?.__getInstance?.()]
++    let vl: any = null
++    for (const c of cands) {
++      if (!c) continue
++      if (c.state?.cellsAroundViewport) { vl = c; break }
++      const w = c._wrapperListRef?.getListRef?.() ?? c.getListRef?.()
++      if (w?.state?.cellsAroundViewport) { vl = w; break }
++    }
++    if (!vl && cur) line = `keys ${cur.constructor?.name} ${Object.keys(cur).slice(0, 10).join('|')}`
++    if (vl) {
++      const c = vl.state?.cellsAroundViewport ?? {}
++      const m = vl._scrollMetrics ?? {}
++      const node = vl.getScrollableNode?.() as HTMLElement | undefined
++      const n = vl.props.getItemCount(vl.props.data)
++      line = `cells ${c.first}-${c.last}/${n} hiMeas=${vl._highestMeasuredFrameIndex} m.off=${Math.round(m.offset)} m.vis=${Math.round(m.visibleLength)} m.len=${Math.round(m.contentLength)} dom.top=${node ? Math.round(node.scrollTop) : -1} dom.vis=${node ? node.clientHeight : -1}`
++    }
++  } catch (e) {
++    line = 'err ' + String(e).slice(0, 60)
++  }
++  return (
++    <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 110, backgroundColor: 'rgba(255,255,0,0.9)', padding: 3, zIndex: 9999 }}>
++      <Text style={{ fontSize: 10, fontFamily: 'Menlo', color: '#000' }}>{`${line}\n${sdbgLog.join('\n')}`}</Text>
++    </View>
++  )
++}
