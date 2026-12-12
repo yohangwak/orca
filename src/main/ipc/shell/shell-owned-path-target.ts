@@ -11,6 +11,7 @@ import {
   isDeviceNamespacePath,
   isNetworkSharePath
 } from '../filesystem/access/automatic-load-path-text'
+import { usesWindowsPaths } from '../../filesystem/windows-entry-name'
 import { getAllowedRoots } from '../filesystem/access/filesystem-allowed-roots'
 import { isApprovedUncHost } from '../filesystem/access/unc-host-approval'
 
@@ -106,8 +107,12 @@ export function localFileUriPath(rawUri: string): string | null {
   }
   try {
     const filePath = fileURLToPath(parsed)
-    // Four-slash URIs like `file:////host/share` have an empty URL hostname yet resolve to a UNC share.
-    if (isDeviceNamespacePath(filePath) || isNetworkSharePath(filePath)) {
+    // `file:////host/share` has no URL hostname: Node rejects it on Windows, Bun returns `\host\share`.
+    if (
+      (usesWindowsPaths() && parsed.pathname.startsWith('//')) ||
+      isDeviceNamespacePath(filePath) ||
+      isNetworkSharePath(filePath)
+    ) {
       return null
     }
     return filePath
